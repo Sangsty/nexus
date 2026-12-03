@@ -4,7 +4,7 @@
 Upload documents, submit tasks (summarise, Q&A, report), and get results from a pipeline of
 Kafka-connected Go and Python workers that survives crashes, retries, duplicate requests and broker outages.
 
-[![ci](https://github.com/OWNER/nexus/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
+[![ci](https://github.com/Sangsty/nexus/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
 
 > **Status:** Milestone 1 of 6 complete: gateway, auth, uploads, idempotent task submission, transactional outbox.
 > See [ROADMAP](docs/ROADMAP.md).
