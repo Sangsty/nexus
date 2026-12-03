@@ -40,6 +40,10 @@ stateDiagram-v2
     extracted --> embedding: AI worker picks up
     embedding --> generating: index built or reused
     generating --> completed: result in S3 + task.completed (one tx)
+    extracted --> completed: Redis result-cache hit
+    embedding --> retrying: transient error (task.retry + outbox, one tx)
+    generating --> retrying: transient error (task.retry + outbox, one tx)
+    retrying --> embedding: retry consumer, after not_before
     extracting --> dead_lettered: permanent error or retries exhausted
     embedding --> dead_lettered: permanent error or retries exhausted
     generating --> dead_lettered: permanent error or retries exhausted

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.deps import CurrentUser, SessionDep, SettingsDep
 from app.events import enqueue, make_envelope
 from app.models import Document, Task, TaskStatus, TaskType
+from app.ratelimit import rate_limit
 from app.schemas import Page, TaskCreate, TaskOut
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
@@ -34,7 +35,12 @@ def _replay_or_conflict(existing: Task, req_hash: str, response: Response) -> Ta
     return existing
 
 
-@router.post("", response_model=TaskOut, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    response_model=TaskOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[rate_limit("tasks", "rate_limit_tasks_per_minute")],
+)
 async def submit_task(
     body: TaskCreate,
     user: CurrentUser,

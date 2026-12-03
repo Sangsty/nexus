@@ -6,11 +6,11 @@ from collections.abc import Awaitable, Callable
 
 import asyncpg
 
-from worker.processor import Completion, DeadLetter, OutboxEvent
+from worker.processor import Completion, DeadLetter, OutboxEvent, RetryScheduled
 
 # Progress updates may only move a task forward through the AI stages, never resurrect a
 # completed or dead-lettered task (e.g. on a late redelivery).
-_STAGE_FROM = ("extracted", "embedding", "generating")
+_STAGE_FROM = ("extracted", "embedding", "generating", "retrying")
 
 
 class PostgresRepository:
@@ -57,6 +57,19 @@ class PostgresRepository:
             await _insert_outbox(conn, c.outbox)
 
         return await self._claim_and_run(c.consumer, c.event_id, body)
+
+    async def schedule_retry(self, r: RetryScheduled) -> bool:
+        async def body(conn: asyncpg.Connection) -> None:
+            await conn.execute(
+                """UPDATE tasks SET status = 'retrying', attempts = attempts + 1, error = $2,
+                       updated_at = now()
+                   WHERE id = $1::uuid""",
+                r.task_id,
+                r.reason[:2000],
+            )
+            await _insert_outbox(conn, r.outbox)
+
+        return await self._claim_and_run(r.consumer, r.event_id, body)
 
     async def dead_letter(self, d: DeadLetter) -> bool:
         async def body(conn: asyncpg.Connection) -> None:

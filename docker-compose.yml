@@ -9,6 +9,7 @@ x-gateway-env: &gateway-env
   NEXUS_S3_ACCESS_KEY: nexus
   NEXUS_S3_SECRET_KEY: nexus-secret
   NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:-dev-only-secret-change-me-0123456789}
+  NEXUS_REDIS_URL: redis://redis:6379/0   # rate limits (gateway) + result cache (ai-worker)
 
 services:
   postgres:
@@ -27,6 +28,10 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
 
   kafka:
     image: apache/kafka:3.9.0
@@ -95,6 +100,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       seaweedfs: { condition: service_started }  # gateway retries until S3 is reachable
+      redis: { condition: service_healthy }        # rate limiter fails open if it goes away later
     profiles: [app]
 
   outbox-relay:
@@ -121,6 +127,18 @@ services:
       kafka-init: { condition: service_completed_successfully }
     profiles: [app]
 
+  # TCP pass-through to Ollama on the host. The worker reaches the LLM only through this hop,
+  # so `docker compose stop llm-proxy` is a clean, reversible "LLM outage" (bench/chaos/llm_outage.py).
+  # The alias ends in .internal because Ollama rejects other Host headers when bound to loopback.
+  llm-proxy:
+    image: alpine/socat:latest
+    command: ["tcp-listen:11434,fork,reuseaddr", "tcp-connect:host.docker.internal:11434"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks:
+      default:
+        aliases: [ollama.internal]
+    profiles: [app]
+
   # Embeddings -> Qdrant, then summary / RAG answer / report with a local LLM.
   # Ollama runs natively on the host (full CPU, no Docker memory cap); see docs/adr/0006.
   # Without Ollama: NEXUS_LLM_PROVIDER=fake docker compose --profile app up -d
@@ -130,16 +148,20 @@ services:
       <<: *gateway-env
       NEXUS_QDRANT_URL: http://qdrant:6333
       NEXUS_LLM_PROVIDER: ${NEXUS_LLM_PROVIDER:-ollama}
-      NEXUS_OLLAMA_URL: ${NEXUS_OLLAMA_URL:-http://host.docker.internal:11434}
+      NEXUS_OLLAMA_URL: ${NEXUS_OLLAMA_URL:-http://ollama.internal:11434}
+      NEXUS_LLM_FALLBACK_MODEL: ${NEXUS_LLM_FALLBACK_MODEL:-qwen2.5:1.5b}
       NEXUS_LLM_MODEL: ${NEXUS_LLM_MODEL:-llama3.2:3b}
       NEXUS_EMBED_MODEL: ${NEXUS_EMBED_MODEL:-nomic-embed-text}
     extra_hosts: ["host.docker.internal:host-gateway"]   # Linux; built in on Docker Desktop
     ports: ["9101:9101"]   # Prometheus metrics
     restart: on-failure
+    stop_grace_period: 2m   # finish the in-flight task and leave the group (NEXUS_SHUTDOWN_GRACE_S=90)
     depends_on:
       migrate: { condition: service_completed_successfully }
       kafka-init: { condition: service_completed_successfully }
       qdrant: { condition: service_started }
+      redis: { condition: service_healthy }
+      llm-proxy: { condition: service_started }
     profiles: [app]
 
 volumes:

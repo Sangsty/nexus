@@ -8,7 +8,7 @@ Kafka-connected Go and Python workers that survives crashes, retries, duplicate 
 
 > **Status:** M1 complete (gateway, auth, uploads, idempotent submission, transactional outbox).
 > M2 complete (Go extractor, effectively-once processing, verified by a chaos test that kills a worker mid-batch).
-> M3 built (AI worker: local LLM via Ollama, Qdrant RAG with cited answers, summaries, reports).
+> M3 complete (AI worker: local LLM via Ollama, Qdrant RAG with cited answers; 12/12 on the eval set).
 > See [ROADMAP](docs/ROADMAP.md).
 
 ## Architecture
@@ -48,6 +48,11 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Decisions: [docs/ad
 | Re-embedding the same document for every task | Deterministic Qdrant point IDs (`uuid5(doc, chunk)`) + index-once check | `test_second_task_on_same_document_reuses_embeddings` |
 | One tenant retrieving another's chunks | Every vector search filters on `owner_id` **and** `document_id` | `test_tenant_isolation_in_vector_search` |
 | Model server down or slow | Timeouts/5xx/429 retried with jitter, 400 dead-lettered; CI runs a deterministic fake model | `test_ollama_error_classification`, `test_retries_exhausted_dead_letters` |
+| A slow retry blocks every task behind it | Retries go to `nexus.tasks.retry` via the outbox (same tx as the ledger); a separate consumer group waits on `not_before`; equal-jitter backoff guarantees a ≥67.5 s budget | `test_transient_failure_schedules_a_retry_instead_of_blocking`, `bench/chaos/llm_outage.py` |
+| Primary model keeps timing out | Circuit breaker (3 failures → open 60 s → half-open probe) routes to a smaller fallback model; results record `model` + `llm_fallback_used`; fallback answers never cached | `test_open_circuit_skips_the_primary_entirely`, `test_fallback_answers_are_recorded_and_never_cached` |
+| Same question costs 13 s of CPU every time | Redis result cache keyed on type, doc, both models, prompt version, normalised params; still emits `task.completed`; fails open | `test_repeated_question_is_served_from_cache`, `test_redis_outage_fails_open` |
+| One client floods the LLM queue | Per-user fixed-window limits in Redis (60 tasks, 20 uploads / min), `429` + `Retry-After`, fail-open | `test_task_submissions_over_the_limit_get_429`, `test_limits_are_per_user` |
+| Deploys kill tasks mid-flight | SIGTERM: stop fetching, finish the in-flight task, rewind unstarted records, LeaveGroup | `test_shutdown_during_retry_wait_rewinds_without_commit` |
 
 ## Results
 
@@ -62,8 +67,15 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 | Recovery after worker kill | longest completion gap **5.4 s**; full batch done in 19.2 s | session timeout 10 s, 300 ms artificial delay per task |
 | Duplicate tasks under retry storm | **0** (1 task from 10 concurrent requests) | unit test, SQLite |
 | Events lost during broker outage | **0 / 5** | unit test, simulated outage |
-| RAG answer accuracy / retrieval hit@1 / refusal on unanswerable | _run `bench/e2e/rag_eval.py`_ | llama3.2:3b + nomic-embed-text, laptop CPU |
-| Q&A latency p50 / p95 (service time) | _run `bench/e2e/rag_eval.py`_ | Ryzen 5 5600H, no GPU |
+| RAG answer accuracy | **12 / 12** (100%), up from 27% after prompt + output validation | 11 answerable + 1 unanswerable question on a fixture handbook, keyword-scored, [report](bench/results/rag_eval_20261203_202418.json) |
+| Retrieval hit@1 / hit@4 | **82% / 100%** | nomic-embed-text, ~200-word chunks, owner+document filter |
+| Unanswerable question refused | **100%** ("The document does not say.") | no hallucinated answer |
+| Q&A service time p50 / p95 | **13.0 s / 14.4 s** | llama3.2:3b on a Ryzen 5 5600H laptop CPU, no GPU, ~13.8 tokens/s |
+| Re-embedding on follow-up tasks | **0** (index reused on 100% of Q&A tasks) | deterministic Qdrant point IDs |
+| LLM unreachable mid-batch: tasks lost / dead-lettered | **0 / 8 lost, 0 dead-lettered**, 8 / 8 completed, exactly 8 `task.completed` events | Ollama cut off for 47 s via `docker compose stop llm-proxy`; API kept returning `202`; [report](bench/results/llm_outage_20261203_213916.json) |
+| Retries absorbed during the outage | **31** retries, ≤ 5 of 6 attempts used per task (mean 4.9) | equal-jitter backoff 5 s → 60 s |
+| Recovery after LLM restored | first answer **32.6 s**, all 8 done in **190 s** | one CPU, ~13 s per answer, retries waiting on `not_before` |
+| Repeated question (result cache) | **12 / 12 hits**, identical answers; end-to-end p50 **1.1 s** / p95 **5.0 s** vs 17.5 s model time per answer (p50) | same 12 questions re-asked, no embedding or LLM call; [report](bench/results/rag_eval_20261203_214334.json) |
 
 ## Quickstart
 
@@ -92,8 +104,8 @@ curl -s localhost:8000/v1/tasks/$TASK/result -H "Authorization: Bearer $TOKEN"
 
 ```bash
 cd services/gateway && pip install -e ".[dev]"
-make test      # gateway: 33 tests, SQLite + in-memory fakes, ~5s
-make test-ai   # AI worker: 53 tests, fake LLM + in-memory Qdrant (+ Postgres tests in CI)
+make test      # gateway: 39 tests, SQLite + in-memory fakes, ~5s
+make test-ai   # AI worker: 76 tests, fake LLM + in-memory Qdrant (+ Postgres tests in CI)
 make lint
 make test-extractor   # Go: unit tests + race detector, in Docker (no local Go needed)
 make chaos-worker     # kill a worker mid-batch, verify nothing lost or duplicated

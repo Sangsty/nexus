@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     topic_documents_extracted: str = "nexus.documents.extracted"
     topic_tasks_completed: str = "nexus.tasks.completed"
     topic_tasks_dlq: str = "nexus.tasks.dlq"
+    topic_tasks_retry: str = "nexus.tasks.retry"
     ai_consumer_group: str = "nexus-ai-worker"
+    ai_retry_consumer_group: str = "nexus-ai-worker-retry"
 
     # Vector store
     qdrant_url: str = "http://localhost:6333"
@@ -36,6 +38,10 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.2:3b"
     embed_model: str = "nomic-embed-text"
     llm_timeout_s: float = 300.0  # CPU inference is slow; a long map-reduce call can take minutes
+    llm_fallback_model: str = "qwen2.5:1.5b"  # empty string disables the fallback
+    llm_primary_timeout_s: float = 120.0  # past this, give up on the primary and use the fallback
+    llm_breaker_failures: int = 3
+    llm_breaker_cooldown_s: float = 60.0
     llm_num_ctx: int = 4096
     llm_max_tokens: int = 400
     llm_temperature: float = 0.2
@@ -48,10 +54,16 @@ class Settings(BaseSettings):
     summary_single_pass_words: int = 1500  # below this, summarise in one LLM call
     summary_max_map_chunks: int = 6  # above it, sample this many chunks for map-reduce (CPU budget)
 
-    # Reliability
-    ai_max_attempts: int = 3
-    ai_base_backoff_s: float = 1.0
-    ai_max_backoff_s: float = 30.0
+    # Reliability (retries go through nexus.tasks.retry; see ADR-0007)
+    ai_max_attempts: int = 6
+    ai_base_backoff_s: float = 5.0
+    ai_max_backoff_s: float = 60.0
+    shutdown_grace_s: float = 90.0
+
+    # Result cache
+    redis_url: str = "redis://localhost:6379/0"
+    cache_enabled: bool = True
+    cache_ttl_s: int = 86_400
 
     metrics_port: int = 9101
 

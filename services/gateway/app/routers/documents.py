@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, SessionDep, SettingsDep, StoreDep
 from app.models import Document
+from app.ratelimit import rate_limit
 from app.schemas import DocumentOut, Page
 
 router = APIRouter(prefix="/v1/documents", tags=["documents"])
@@ -15,7 +16,12 @@ router = APIRouter(prefix="/v1/documents", tags=["documents"])
 PDF_MAGIC = b"%PDF-"
 
 
-@router.post("", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=DocumentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[rate_limit("uploads", "rate_limit_uploads_per_minute")],
+)
 async def upload_document(
     file: UploadFile,
     user: CurrentUser,

@@ -8,13 +8,14 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import get_engine, init_engine
+from app.ratelimit import RateLimiter, RedisRateLimiter
 from app.routers import auth, documents, tasks
 from app.storage import ObjectStore, S3ObjectStore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
-def create_app(store: ObjectStore | None = None) -> FastAPI:
+def create_app(store: ObjectStore | None = None, rate_limiter: RateLimiter | None = None) -> FastAPI:
     settings = get_settings()
 
     @asynccontextmanager
@@ -22,7 +23,12 @@ def create_app(store: ObjectStore | None = None) -> FastAPI:
         init_engine(settings.database_url)
         app.state.store = store or S3ObjectStore(settings)
         await app.state.store.ensure_bucket()
+        app.state.rate_limiter = rate_limiter or (
+            RedisRateLimiter(settings.redis_url) if settings.rate_limit_enabled else None
+        )
         yield
+        if isinstance(app.state.rate_limiter, RedisRateLimiter):
+            await app.state.rate_limiter.close()
         await get_engine().dispose()
 
     app = FastAPI(

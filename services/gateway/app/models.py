@@ -41,6 +41,7 @@ class TaskStatus(enum.StrEnum):
     EXTRACTED = "extracted"  # chunks in S3, document.extracted emitted
     EMBEDDING = "embedding"  # Python worker: embeddings -> Qdrant
     GENERATING = "generating"  # Python worker: RAG / report generation
+    RETRYING = "retrying"  # transient failure; a retry is scheduled on nexus.tasks.retry
     COMPLETED = "completed"
     FAILED = "failed"
     DEAD_LETTERED = "dead_lettered"

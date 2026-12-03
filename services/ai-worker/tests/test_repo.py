@@ -9,7 +9,7 @@ import asyncpg
 import pytest
 
 from worker.events import make_envelope
-from worker.processor import Completion, DeadLetter, OutboxEvent
+from worker.processor import Completion, DeadLetter, OutboxEvent, RetryScheduled
 from worker.repo import PostgresRepository
 
 DSN = os.environ.get("NEXUS_TEST_DATABASE_URL")
@@ -133,3 +133,22 @@ async def test_stage_updates_never_resurrect_finished_tasks(repo: PostgresReposi
     done = await seed_task("completed")
     await repo.set_stage(done, "generating")
     assert (await task_row(done))["status"] == "completed"
+
+
+async def test_schedule_retry_is_atomic_and_idempotent(repo: PostgresRepository):
+    task_id, event_id = await seed_task(), str(uuid.uuid4())
+    r = RetryScheduled(
+        consumer="ai-worker-test",
+        event_id=event_id,
+        task_id=task_id,
+        reason="attempt 1 failed: timeout",
+        outbox=OutboxEvent("nexus.tasks.retry", task_id, make_envelope("task.retry", {"attempt": 2})),
+    )
+    results = await asyncio.gather(*(repo.schedule_retry(r) for _ in range(5)))
+    assert results.count(True) == 1
+    row = await task_row(task_id)
+    assert (row["status"], row["attempts"], row["error"]) == ("retrying", 1, "attempt 1 failed: timeout")
+    assert await outbox_count(task_id) == 1
+
+    await repo.set_stage(task_id, "embedding")  # the retry attempt picks the task up again
+    assert (await task_row(task_id))["status"] == "embedding"

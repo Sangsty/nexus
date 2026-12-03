@@ -5,11 +5,12 @@ import uuid
 import pytest
 from qdrant_client import AsyncQdrantClient
 
+from worker.cache import InMemoryCache
 from worker.errors import TransientError
 from worker.events import make_envelope
 from worker.metrics import Metrics
 from worker.pipeline import Pipeline
-from worker.processor import Completion, Config, DeadLetter, Message, Processor
+from worker.processor import Completion, Config, DeadLetter, Message, Processor, RetryScheduled
 from worker.providers import FakeEmbedder, FakeLLM, Generation
 from worker.storage import InMemoryStore
 from worker.vectors import VectorIndex
@@ -56,6 +57,16 @@ class FakeRepo:
             self.outbox.append(c.outbox)
             return True
 
+    async def schedule_retry(self, r: RetryScheduled) -> bool:
+        async with self._lock:
+            if (r.consumer, r.event_id) in self.processed:
+                return False
+            self.processed.add((r.consumer, r.event_id))
+            self.status[r.task_id] = "retrying"
+            self.errors[r.task_id] = r.reason
+            self.outbox.append(r.outbox)
+            return True
+
     async def dead_letter(self, d: DeadLetter) -> bool:
         async with self._lock:
             if (d.consumer, d.event_id) in self.processed:
@@ -95,7 +106,7 @@ def chunks_jsonl(texts: dict[int, str]) -> bytes:
 
 
 class Env:
-    def __init__(self, llm=None, max_attempts: int = 3, single_pass_words: int = 1500):
+    def __init__(self, llm=None, max_attempts: int = 3, single_pass_words: int = 1500, cache=None):
         self.store = InMemoryStore()
         self.repo = FakeRepo()
         self.embedder = CountingEmbedder(256)
@@ -111,12 +122,20 @@ class Env:
             max_map_chunks=3,
         )
         self.metrics = Metrics()
+        self.cache = cache if cache is not None else InMemoryCache()
+        self.sleeps: list[float] = []
+
+        async def fake_sleep(seconds: float) -> None:
+            self.sleeps.append(seconds)
+
         self.processor = Processor(
             Config(max_attempts=max_attempts, base_backoff_s=0, max_backoff_s=0),
             self.pipeline,
             self.store,
             self.repo,
             self.metrics,
+            cache=self.cache,
+            sleep=fake_sleep,
         )
         self.owner_id = str(uuid.uuid4())
         self.document_id = str(uuid.uuid4())
@@ -147,6 +166,11 @@ class Env:
         self._offset += 1
         raw = envelope if isinstance(envelope, bytes) else json.dumps(envelope).encode()
         return Message("nexus.documents.extracted", 0, self._offset, raw)
+
+    def message_from_outbox(self, outbox_event) -> Message:
+        """Simulate the relay publishing an outbox row and Kafka delivering it."""
+        self._offset += 1
+        return Message(outbox_event.topic, 0, self._offset, json.dumps(outbox_event.payload).encode())
 
     def result(self, task_id: str) -> dict:
         return json.loads(self.store.objects[f"results/{task_id}.json"])

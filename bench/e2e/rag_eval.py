@@ -88,6 +88,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--api", default="http://localhost:8000")
     ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--no-cache-phase", action="store_true", help="skip re-asking every question to measure the cache")
     args = ap.parse_args()
     base = args.api
 
@@ -180,6 +181,27 @@ def main() -> int:
         "rows": rows,
     }
 
+    if not args.no_cache_phase:
+        # Same questions again: served from the Redis result cache, no embedding or LLM call.
+        print(f"[4b/5] re-asking {len(questions)} questions (cache phase)")
+        again = [submit("qa", {"question": q["question"]}) for q in questions]
+        warm = wait_all(base, token, again, args.timeout)
+        hits, warm_e2e, same = 0, [], 0
+        for tid, first in zip(again, qa_ids, strict=True):
+            if warm[tid]["status"] != "completed":
+                continue
+            r = api("GET", f"{base}/v1/tasks/{tid}/result", token)
+            hits += bool(r.get("cache_hit"))
+            warm_e2e.append(ts(warm[tid]["updated_at"]) - ts(warm[tid]["created_at"]))
+            if tasks[first]["status"] == "completed":
+                same += r.get("answer") == api("GET", f"{base}/v1/tasks/{first}/result", token).get("answer")
+        report["cache"] = {
+            "hit_rate": round(hits / len(questions), 3),
+            "identical_answers": same,
+            "end_to_end_seconds_p50": round(pct(warm_e2e, 50), 2) if warm_e2e else None,
+            "end_to_end_seconds_p95": round(pct(warm_e2e, 95), 2) if warm_e2e else None,
+        }
+
     out_dir = ROOT / "bench" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"rag_eval_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
@@ -191,9 +213,11 @@ def main() -> int:
         print(f"  {mark} {r['question'][:60]:<60} -> {str(r.get('answer', r.get('error')))[:70]!r}")
     print()
     for k, v in report.items():
-        if k not in ("rows", "summary"):
+        if k not in ("rows", "summary", "cache"):
             print(f"  {k:<30} {v}")
     print(f"  {'summary':<30} {report['summary']}")
+    if "cache" in report:
+        print(f"  {'cache':<30} {report['cache']}")
     print(f"\nreport written to {out.relative_to(ROOT)}")
     print("note: queued Q&A tasks wait behind each other on one CPU, so end-to-end > service time.")
     return 0 if len(completed) == len(questions) else 1

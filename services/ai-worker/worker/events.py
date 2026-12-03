@@ -13,6 +13,7 @@ SCHEMA_VERSION = 1
 DOCUMENT_EXTRACTED = "document.extracted"
 TASK_COMPLETED = "task.completed"
 TASK_DEAD_LETTERED = "task.dead_lettered"
+TASK_RETRY = "task.retry"
 
 TASK_TYPES = ("summarize", "qa", "report")
 

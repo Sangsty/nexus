@@ -1,12 +1,15 @@
 import asyncio
 import json
 import random
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tests.conftest import Env, FlakyLLM
+from worker.events import make_envelope
 from worker.pipeline import Usage, is_citation_only
-from worker.processor import backoff
+from worker.processor import ShutdownRequested, backoff
 from worker.providers import FakeLLM, Generation
 
 
@@ -86,12 +89,38 @@ async def test_concurrent_duplicates_complete_once(env: Env):
     assert len(env.repo.outbox) == 1
 
 
-async def test_transient_llm_failure_is_retried():
-    env = await Env(llm=FlakyLLM(failures=2), max_attempts=3).setup()
+async def test_transient_failure_schedules_a_retry_instead_of_blocking():
+    env = await Env(llm=FlakyLLM(failures=1), max_attempts=3).setup()
     ev = env.event("summarize")
-    assert await env.processor.handle(env.message(ev)) == "ok"
-    assert env.llm.calls == 3
-    assert env.repo.status[ev["data"]["task_id"]] == "completed"
+    task_id = ev["data"]["task_id"]
+
+    assert await env.processor.handle(env.message(ev)) == "retry_scheduled"
+
+    assert env.repo.status[task_id] == "retrying"
+    assert env.sleeps == []  # the main consumer never sleeps
+    [retry] = env.repo.outbox
+    assert retry.topic == "nexus.tasks.retry"
+    assert retry.key == task_id
+    data = retry.payload["data"]
+    assert data["attempt"] == 2
+    assert data["original"]["event_id"] == ev["event_id"]  # original carried unchanged
+    assert "timeout" in data["last_error"]
+
+
+async def test_retry_chain_completes_exactly_once():
+    env = await Env(llm=FlakyLLM(failures=2), max_attempts=4).setup()
+    ev = env.event("summarize")
+    task_id = ev["data"]["task_id"]
+
+    outcomes = [await env.processor.handle(env.message(ev))]
+    while env.repo.outbox[-1].topic == "nexus.tasks.retry":
+        outcomes.append(await env.processor.handle(env.message_from_outbox(env.repo.outbox[-1])))
+
+    assert outcomes == ["retry_scheduled", "retry_scheduled", "ok"]
+    assert env.repo.status[task_id] == "completed"
+    completed = [o for o in env.repo.outbox if o.topic == "nexus.tasks.completed"]
+    assert len(completed) == 1
+    assert completed[0].payload["data"]["attempt"] == 3
 
 
 async def test_retries_exhausted_dead_letters():
@@ -99,14 +128,59 @@ async def test_retries_exhausted_dead_letters():
     ev = env.event("summarize")
     task_id = ev["data"]["task_id"]
 
-    assert await env.processor.handle(env.message(ev)) == "dead_lettered"
+    outcomes = [await env.processor.handle(env.message(ev))]
+    while env.repo.outbox[-1].topic == "nexus.tasks.retry":
+        outcomes.append(await env.processor.handle(env.message_from_outbox(env.repo.outbox[-1])))
 
+    assert outcomes == ["retry_scheduled", "retry_scheduled", "dead_lettered"]
     assert env.llm.calls == 3
     assert env.repo.status[task_id] == "dead_lettered"
     assert "retries exhausted after 3 attempts" in env.repo.errors[task_id]
-    [dlq] = env.repo.outbox
+    dlq = env.repo.outbox[-1]
     assert dlq.topic == "nexus.tasks.dlq"
     assert dlq.payload["data"]["original_event"]["event_id"] == ev["event_id"]
+
+
+async def test_retry_waits_for_not_before():
+    env = await Env(llm=FlakyLLM(failures=1)).setup()
+    await env.processor.handle(env.message(env.event("summarize")))
+    retry = env.repo.outbox[-1]
+    retry.payload["data"]["not_before"] = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
+
+    assert await env.processor.handle(env.message_from_outbox(retry)) == "ok"
+    assert len(env.sleeps) == 1 and 25 < env.sleeps[0] <= 30
+
+
+async def test_shutdown_while_waiting_leaves_retry_uncommitted():
+    env = await Env(llm=FlakyLLM(failures=1)).setup()
+    await env.processor.handle(env.message(env.event("summarize")))
+    retry = env.repo.outbox[-1]
+    retry.payload["data"]["not_before"] = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
+
+    async def interrupted(seconds: float) -> None:
+        raise ShutdownRequested()
+
+    env.processor.sleep = interrupted
+    with pytest.raises(ShutdownRequested):
+        await env.processor.handle(env.message_from_outbox(retry))
+    assert env.repo.outbox[-1] is retry  # nothing new written
+
+
+async def test_duplicate_retry_event_is_a_noop():
+    env = await Env(llm=FlakyLLM(failures=1)).setup()
+    await env.processor.handle(env.message(env.event("summarize")))
+    retry_msg = env.message_from_outbox(env.repo.outbox[-1])
+    assert await env.processor.handle(retry_msg) == "ok"
+    assert await env.processor.handle(retry_msg) == "duplicate"
+    assert sum(o.topic == "nexus.tasks.completed" for o in env.repo.outbox) == 1
+
+
+@pytest.mark.parametrize(
+    "data", [{"attempt": 2}, {"attempt": 1, "original": {}}, {"original": {}, "attempt": "x"}]
+)
+async def test_malformed_retry_events_are_dead_lettered(env: Env, data: dict):
+    bad = make_envelope("task.retry", {"task_id": str(uuid.uuid4()), **data})
+    assert await env.processor.handle(env.message(bad)) == "dead_lettered"
 
 
 @pytest.mark.parametrize(
@@ -176,11 +250,18 @@ async def test_result_is_valid_json_with_usage(env: Env):
     assert doc["llm"]["calls"] == 1
 
 
-def test_backoff_is_bounded_with_full_jitter():
+def test_backoff_uses_equal_jitter_and_is_capped():
     rng = random.Random(7)
     for attempt in range(1, 12):
-        d = backoff(attempt, 1.0, 30.0, rng)
-        assert 0 <= d <= min(30.0, 2 ** (attempt - 1))
+        step = min(60.0, 5.0 * 2 ** (attempt - 1))
+        d = backoff(attempt, 5.0, 60.0, rng)
+        assert step / 2 <= d <= step
+
+
+def test_retry_budget_outlasts_a_one_minute_outage():
+    # Worst case (all jitter draws at the minimum) with the production defaults: 6 attempts.
+    worst = sum(min(60.0, 5.0 * 2 ** (a - 1)) / 2 for a in range(1, 6))
+    assert worst >= 60
 
 
 async def test_metrics_record_outcomes(env: Env):
@@ -247,3 +328,13 @@ def test_tokens_per_second_uses_decode_time():
     u = Usage()
     u.add(Generation(text="x", model="m", output_tokens=40, seconds=20.0, decode_seconds=4.0))
     assert u.tokens_per_second == 10.0
+
+
+async def test_refusal_is_normalised():
+    llm = CitationOnlyFirstLLM(["The document does not say. [1-6]"])
+    env = await Env(llm=llm).setup()
+    ev = env.event("qa", {"question": "What is the CEO's favourite team?"})
+    await env.processor.handle(env.message(ev))
+    result = env.result(ev["data"]["task_id"])
+    assert result["answer"] == "The document does not say."
+    assert result["sources"] == []

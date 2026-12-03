@@ -104,9 +104,14 @@ def _raise_for(resp: httpx.Response, what: str) -> None:
     raise PermanentError(f"ollama {what}: HTTP {resp.status_code}: {detail}")
 
 
-async def _post(client: httpx.AsyncClient, path: str, body: dict, what: str) -> dict:
+async def _post(
+    client: httpx.AsyncClient, path: str, body: dict, what: str, timeout_s: float | None = None
+) -> dict:
     try:
-        resp = await client.post(path, json=body)
+        if timeout_s is None:
+            resp = await client.post(path, json=body)
+        else:
+            resp = await client.post(path, json=body, timeout=timeout_s)
     except httpx.TimeoutException as exc:
         raise TransientError(f"ollama {what}: timeout") from exc
     except httpx.TransportError as exc:
@@ -156,9 +161,11 @@ class OllamaLLM:
         max_tokens: int = 400,
         temperature: float = 0.2,
         keep_alive: str = "30m",
+        timeout_s: float | None = None,
     ):
         self._client = client
         self.name = model
+        self._timeout = timeout_s
         self._options = {"num_ctx": num_ctx, "num_predict": max_tokens, "temperature": temperature}
         self._keep_alive = keep_alive
 
@@ -176,6 +183,7 @@ class OllamaLLM:
                 "keep_alive": self._keep_alive,
             },
             "generate",
+            self._timeout,
         )
         text = str(data.get("response", "")).strip()
         if not text:

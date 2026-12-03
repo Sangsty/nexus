@@ -15,6 +15,9 @@ from worker.errors import PermanentError
 from worker.providers import LLM, Embedder, Generation
 from worker.vectors import Chunk, Hit, VectorIndex
 
+# Bump when prompts change: cached results from older prompts are then ignored.
+PROMPT_VERSION = "2"
+
 SYSTEM = "You are a precise analyst. Use only the provided text. Never invent facts."
 
 SUMMARY_PROMPT = """Summarise the document below in 5-7 sentences. Cover its purpose, main points and any \
@@ -86,6 +89,7 @@ class Usage:
     seconds: float = 0.0
     decode_seconds: float = 0.0
     model: str = ""
+    models: set[str] = field(default_factory=set)
 
     def add(self, g: Generation) -> None:
         self.calls += 1
@@ -94,6 +98,7 @@ class Usage:
         self.seconds += g.seconds
         self.decode_seconds += g.decode_seconds
         self.model = g.model
+        self.models.add(g.model)
 
     @property
     def tokens_per_second(self) -> float | None:
@@ -222,6 +227,9 @@ class Pipeline:
             )
             usage.add(gen)
         timings["generate"] = _ms(t1)
+        if gen.text.lower().startswith(NOT_FOUND.lower().rstrip(".")):
+            # Small models sometimes append citations to the refusal ("... [1-6]"); keep it exact.
+            return {"question": question, "answer": NOT_FOUND, "sources": []}
         return {
             "question": question,
             "answer": gen.text,

@@ -1,7 +1,10 @@
-"""Kafka consumer loop with manual offset commits.
+"""Kafka consumer loop with manual offset commits and graceful shutdown.
 
-One message at a time per worker: LLM inference on CPU is the bottleneck and parallel calls
+One message at a time per loop: LLM inference on CPU is the bottleneck and parallel calls
 would only queue inside Ollama. Throughput scales with replicas (up to the 6 partitions).
+
+Shutdown: once `stop` is set, no new record is started; the one in progress finishes and is
+committed, then the consumer leaves the group immediately (no 10 s session-timeout wait).
 """
 
 import asyncio
@@ -9,7 +12,7 @@ import logging
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 
-from worker.processor import Message, Processor
+from worker.processor import Message, Processor, ShutdownRequested
 
 log = logging.getLogger("nexus.ai.consumer")
 
@@ -40,14 +43,21 @@ class Consumer:
                 batch = await self._consumer.getmany(timeout_ms=1000, max_records=1)
                 for tp, records in batch.items():
                     for rec in records:
+                        if stop.is_set():
+                            self._consumer.seek(tp, rec.offset)  # not started: leave it for the next owner
+                            break
                         await self._process(tp, rec, retry_delay_s)
         finally:
-            await self._consumer.stop()
+            await self._consumer.stop()  # commits nothing extra; sends LeaveGroup
+            log.info("left consumer group for %s", self._topic)
 
     async def _process(self, tp: TopicPartition, rec, retry_delay_s: float) -> None:
         msg = Message(rec.topic, rec.partition, rec.offset, rec.value or b"")
         try:
             outcome = await self._processor.handle(msg)
+        except ShutdownRequested:
+            self._consumer.seek(tp, rec.offset)  # delayed retry not started; redelivered after restart
+            return
         except asyncio.CancelledError:
             raise
         except Exception:

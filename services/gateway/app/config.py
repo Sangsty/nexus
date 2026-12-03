@@ -35,6 +35,12 @@ class Settings(BaseSettings):
         "text/markdown",
     )
 
+    # Rate limiting (per user, per minute; 0 disables a bucket)
+    redis_url: str = "redis://localhost:6379/0"
+    rate_limit_enabled: bool = True
+    rate_limit_tasks_per_minute: int = 60
+    rate_limit_uploads_per_minute: int = 20
+
     # Outbox relay
     outbox_batch_size: int = 100
     outbox_poll_interval_s: float = 0.5

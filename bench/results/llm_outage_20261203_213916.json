@@ -1,0 +1,31 @@
+{
+  "scenario": "LLM unreachable (llm-proxy stopped) while Q&A tasks are queued",
+  "timestamp": "2026-12-03T16:09:16.496648+00:00",
+  "tasks": 8,
+  "outage_seconds": 47.2,
+  "submit_status_codes": [
+    202
+  ],
+  "max_tasks_retrying_at_once": 8,
+  "retries_scheduled": 31,
+  "attempts_per_task_max": 6,
+  "attempts_per_task_mean": 5.88,
+  "seconds_to_first_completion_after_restore": 32.6,
+  "seconds_to_drain_after_restore": 190.4,
+  "final_status": {
+    "completed": 8
+  },
+  "answered_by": {
+    "llama3.2:3b": 8
+  },
+  "task_completed_events": 8,
+  "checks": {
+    "api_accepted_all_during_outage": true,
+    "all_tasks_completed": true,
+    "none_dead_lettered": true,
+    "retries_were_scheduled": true,
+    "one_completion_event_per_task": true,
+    "all_results_readable": true
+  },
+  "passed": true
+}
