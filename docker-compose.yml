@@ -112,10 +112,34 @@ services:
     environment:
       <<: *gateway-env
       EXTRACTOR_SLOWDOWN_MS: ${EXTRACTOR_SLOWDOWN_MS:-0}   # chaos tests only
+      # ~200-word chunks: sharper retrieval, and a 4-passage RAG prompt stays small for CPU inference.
+      EXTRACTOR_CHUNK_WORDS: ${EXTRACTOR_CHUNK_WORDS:-200}
+      EXTRACTOR_CHUNK_OVERLAP: ${EXTRACTOR_CHUNK_OVERLAP:-40}
     restart: on-failure
     depends_on:
       migrate: { condition: service_completed_successfully }
       kafka-init: { condition: service_completed_successfully }
+    profiles: [app]
+
+  # Embeddings -> Qdrant, then summary / RAG answer / report with a local LLM.
+  # Ollama runs natively on the host (full CPU, no Docker memory cap); see docs/adr/0006.
+  # Without Ollama: NEXUS_LLM_PROVIDER=fake docker compose --profile app up -d
+  ai-worker:
+    build: ./services/ai-worker
+    environment:
+      <<: *gateway-env
+      NEXUS_QDRANT_URL: http://qdrant:6333
+      NEXUS_LLM_PROVIDER: ${NEXUS_LLM_PROVIDER:-ollama}
+      NEXUS_OLLAMA_URL: ${NEXUS_OLLAMA_URL:-http://host.docker.internal:11434}
+      NEXUS_LLM_MODEL: ${NEXUS_LLM_MODEL:-llama3.2:3b}
+      NEXUS_EMBED_MODEL: ${NEXUS_EMBED_MODEL:-nomic-embed-text}
+    extra_hosts: ["host.docker.internal:host-gateway"]   # Linux; built in on Docker Desktop
+    ports: ["9101:9101"]   # Prometheus metrics
+    restart: on-failure
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      kafka-init: { condition: service_completed_successfully }
+      qdrant: { condition: service_started }
     profiles: [app]
 
 volumes:

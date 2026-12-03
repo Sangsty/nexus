@@ -1,0 +1,14 @@
+[
+  {"question": "Who must approve refunds above 4,500 rupees?", "expect": ["finance controller"]},
+  {"question": "How long does the on-call rotation last?", "expect": ["nine days", "9 days"]},
+  {"question": "On which days does the Pune warehouse ship outbound pallets?", "expect": ["monday"]},
+  {"question": "What temperature range must pharmaceutical cargo be kept in?", "expect": ["2", "8"], "all": true},
+  {"question": "After how many kilometres is a truck serviced?", "expect": ["12,000", "12000"]},
+  {"question": "What is the daily limit on a driver's fuel card?", "expect": ["18,000", "18000"]},
+  {"question": "How often do trucks send GPS pings?", "expect": ["30 seconds", "every 30"]},
+  {"question": "How long are customer invoices retained?", "expect": ["eight years", "8 years"]},
+  {"question": "By how much did quarterly revenue grow in the most recent quarter?", "expect": ["18"]},
+  {"question": "How many electric trucks does Orion plan to add by 2028?", "expect": ["60"]},
+  {"question": "Within how many minutes must the primary on-call acknowledge a page before it escalates?", "expect": ["fifteen", "15"]},
+  {"question": "What is the CEO's favourite cricket team?", "expect": ["does not say"], "unanswerable": true}
+]

@@ -1,4 +1,4 @@
-.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker
+.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker test-ai eval-rag
 
 infra:            ## start dependencies only (Postgres, Kafka, SeaweedFS (S3), Redis, Qdrant)
 	docker compose up -d
@@ -29,3 +29,9 @@ test-extractor:   ## Go tests in Docker; also refreshes go.sum
 
 chaos-worker:     ## SIGKILL an extractor mid-batch and verify effectively-once processing
 	python bench/chaos/worker_crash.py --tasks 60 --replicas 3
+
+test-ai:          ## AI worker tests (fake LLM, in-memory Qdrant)
+	cd services/ai-worker && python -m pytest -q
+
+eval-rag:         ## RAG accuracy + latency through the API (stack + Ollama running)
+	python bench/e2e/rag_eval.py

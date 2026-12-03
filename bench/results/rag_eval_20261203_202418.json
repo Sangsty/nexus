@@ -1,0 +1,218 @@
+{
+  "scenario": "RAG eval on fixture handbook",
+  "timestamp": "2026-12-03T14:54:18.514462+00:00",
+  "llm_model": "llama3.2:3b",
+  "embed_model": "nomic-embed-text",
+  "questions": 12,
+  "completed": 12,
+  "answer_accuracy": 1.0,
+  "retrieval_hit_at_1": 0.818,
+  "retrieval_hit_at_k": 1.0,
+  "unanswerable_refused": 1.0,
+  "embedding_reused_on_qa": 1.0,
+  "summary": {
+    "strategy": "single_pass",
+    "llm_calls": 1,
+    "seconds_end_to_end": 15.7,
+    "embed_ms_cold": 1232
+  },
+  "qa_service_seconds_p50": 13.01,
+  "qa_service_seconds_p95": 14.44,
+  "qa_end_to_end_seconds_p50": 90.1,
+  "qa_end_to_end_seconds_p95": 130.0,
+  "llm_tokens_per_second_mean": 13.75,
+  "rows": [
+    {
+      "question": "Who must approve refunds above 4,500 rupees?",
+      "status": "completed",
+      "answer": "The finance controller must approve refunds above 4,500 rupees, who must respond within three business days. [4]",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 5,
+        "retrieve": 34,
+        "generate": 13720
+      },
+      "tokens_per_second": 15.1
+    },
+    {
+      "question": "How long does the on-call rotation last?",
+      "status": "completed",
+      "answer": "The on-call rotation lasts nine days [5]. \n\n[5]",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": false,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 4,
+        "retrieve": 35,
+        "generate": 12970
+      },
+      "tokens_per_second": 14.7
+    },
+    {
+      "question": "On which days does the Pune warehouse ship outbound pallets?",
+      "status": "completed",
+      "answer": "The Pune warehouse ships outbound pallets every Monday and Thursday [2].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": false,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 5,
+        "retrieve": 41,
+        "generate": 12263
+      },
+      "tokens_per_second": 13.42
+    },
+    {
+      "question": "What temperature range must pharmaceutical cargo be kept in?",
+      "status": "completed",
+      "answer": "Between 2 and 8 degrees Celsius [2].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 7,
+        "retrieve": 45,
+        "generate": 14389
+      },
+      "tokens_per_second": 14.69
+    },
+    {
+      "question": "After how many kilometres is a truck serviced?",
+      "status": "completed",
+      "answer": "A truck is serviced after 12,000 kilometres or every four months, whichever comes first [2].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 5,
+        "retrieve": 39,
+        "generate": 7756
+      },
+      "tokens_per_second": 14.38
+    },
+    {
+      "question": "What is the daily limit on a driver's fuel card?",
+      "status": "completed",
+      "answer": "Drivers receive a fuel card with a daily limit of 18,000 rupees; spending above the limit is blocked automatically and must be requested through the regional control room [7]. \n\n[7]",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 2,
+        "retrieve": 48,
+        "generate": 13740
+      },
+      "tokens_per_second": 12.3
+    },
+    {
+      "question": "How often do trucks send GPS pings?",
+      "status": "completed",
+      "answer": "GPS pings from trucks arrive every 30 seconds [8].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 5,
+        "retrieve": 42,
+        "generate": 11744
+      },
+      "tokens_per_second": 11.78
+    },
+    {
+      "question": "How long are customer invoices retained?",
+      "status": "completed",
+      "answer": "Customer invoices are retained for eight years [9]. \n\n[9]",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 9,
+        "retrieve": 82,
+        "generate": 11551
+      },
+      "tokens_per_second": 13.09
+    },
+    {
+      "question": "By how much did quarterly revenue grow in the most recent quarter?",
+      "status": "completed",
+      "answer": "18 percent [2].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 4,
+        "retrieve": 39,
+        "generate": 13093
+      },
+      "tokens_per_second": 13.85
+    },
+    {
+      "question": "How many electric trucks does Orion plan to add by 2028?",
+      "status": "completed",
+      "answer": "Orion plans to convert 60 electric trucks into its urban delivery fleet by 2028, starting with Pune and Hyderabad [11].",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 7,
+        "retrieve": 59,
+        "generate": 14598
+      },
+      "tokens_per_second": 14.29
+    },
+    {
+      "question": "Within how many minutes must the primary on-call acknowledge a page before it escalates?",
+      "status": "completed",
+      "answer": "The primary on-call must acknowledge a page within 15 minutes before it escalates to the platform lead. [5]",
+      "correct": true,
+      "unanswerable": false,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 6,
+        "retrieve": 60,
+        "generate": 2597
+      },
+      "tokens_per_second": 12.98
+    },
+    {
+      "question": "What is the CEO's favourite cricket team?",
+      "status": "completed",
+      "answer": "The document does not say. [1-6]",
+      "correct": true,
+      "unanswerable": true,
+      "hit_at_1": null,
+      "hit_at_k": null,
+      "embedding_cached": true,
+      "timings_ms": {
+        "embed": 4,
+        "retrieve": 43,
+        "generate": 12457
+      },
+      "tokens_per_second": 14.43
+    }
+  ]
+}

@@ -3,13 +3,13 @@ import json
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, SessionDep, SettingsDep
 from app.events import enqueue, make_envelope
-from app.models import Document, Task, TaskType
+from app.models import Document, Task, TaskStatus, TaskType
 from app.schemas import Page, TaskCreate, TaskOut
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
@@ -133,3 +133,17 @@ async def get_task(task_id: uuid.UUID, user: CurrentUser, session: SessionDep) -
     if task is None or task.owner_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
     return task
+
+
+@router.get("/{task_id}/result")
+async def get_task_result(
+    task_id: uuid.UUID, user: CurrentUser, session: SessionDep, request: Request
+) -> dict:
+    """The AI worker's output (summary, answer with cited sources, or report) plus timings and token usage."""
+    task = await session.get(Task, task_id)
+    if task is None or task.owner_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    if task.status != TaskStatus.COMPLETED or not task.result_s3_key:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Task is {task.status.value}; no result yet")
+    raw = await request.app.state.store.get(task.result_s3_key)
+    return json.loads(raw)
