@@ -1,0 +1,97 @@
+# Nexus
+
+**A fault-tolerant, event-driven platform for AI document processing.**
+Upload documents, submit tasks (summarise, Q&A, report), and get results from a pipeline of
+Kafka-connected Go and Python workers that survives crashes, retries, duplicate requests and broker outages.
+
+[![ci](https://github.com/OWNER/nexus/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
+
+> **Status:** Milestone 1 of 6 complete: gateway, auth, uploads, idempotent task submission, transactional outbox.
+> See [ROADMAP](docs/ROADMAP.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[React dashboard] -->|REST + SSE| GW[FastAPI gateway]
+    GW -->|tx: task + outbox row| PG[(PostgreSQL)]
+    GW -->|original file| S3[(S3 / MinIO)]
+    RELAY[Outbox relay] -->|poll SKIP LOCKED| PG
+    RELAY -->|task.submitted| K{{Kafka}}
+    K --> GO[Go extractor<br/>text + chunks]
+    GO -->|document.extracted| K
+    K --> AI[Python AI worker<br/>embed + RAG]
+    AI <--> Q[(Qdrant)]
+    AI <--> R[(Redis cache)]
+    AI -->|report| S3
+    K -.->|after N retries| DLQ[[DLQ]]
+```
+
+Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Decisions: [docs/adr/](docs/adr/)
+
+## Engineering highlights (implemented so far)
+
+| Problem | Solution | Proven by |
+|---|---|---|
+| Writing to DB *and* Kafka can half-fail (dual write) | **Transactional outbox** + separate relay process | `test_kafka_outage_loses_nothing_and_preserves_order` |
+| Client retries create duplicate work | **Idempotency-Key** header, DB unique constraint as the arbiter, request-hash check | `test_concurrent_duplicate_submissions_create_one_task` (10 concurrent identical requests → 1 task) |
+| Kafka outage takes down the API | Kafka is never on the request path; API returns `202` and events drain on recovery | same outage test: API keeps returning 202 |
+| Duplicate storage of identical uploads | Content-addressed (SHA-256) dedupe per user | `test_same_bytes_deduplicated` |
+| Multi-tenant data leaks | Ownership checks return 404 (not 403) so IDs aren't enumerable | `test_users_cannot_see_each_others_documents` |
+| Fake file types | Magic-byte validation, bounded reads (no memory blowup) | `test_fake_pdf_rejected` |
+
+## Results
+
+Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbers appear here only once measured.
+
+| Metric | Value | Conditions |
+|---|---|---|
+| Throughput (docs/min) | _pending M6_ | |
+| p50 / p95 task latency | _pending M6_ | |
+| Recovery after worker kill | _pending M4_ | |
+| Duplicate tasks under retry storm | **0** (1 task from 10 concurrent requests) | unit test, SQLite |
+| Events lost during broker outage | **0 / 5** | unit test, simulated outage |
+
+## Quickstart
+
+```bash
+cp .env.example .env
+make up                     # Postgres, Kafka (KRaft), MinIO, Redis, Qdrant, gateway, relay
+open http://localhost:8000/docs   # OpenAPI UI
+open http://localhost:8080        # Kafka UI
+```
+
+```bash
+# register, log in, upload, submit
+curl -s localhost:8000/v1/auth/register -H 'content-type: application/json' \
+  -d '{"email":"me@example.com","password":"s3cure-pass"}'
+TOKEN=$(curl -s localhost:8000/v1/auth/token -d 'username=me@example.com&password=s3cure-pass' | jq -r .access_token)
+DOC=$(curl -s localhost:8000/v1/documents -H "Authorization: Bearer $TOKEN" -F file=@paper.pdf | jq -r .id)
+curl -s localhost:8000/v1/tasks -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: demo-1' \
+  -H 'content-type: application/json' -d "{\"document_id\":\"$DOC\",\"type\":\"summarize\"}"
+```
+
+## Development
+
+```bash
+cd services/gateway && pip install -e ".[dev]"
+make test      # 18 tests, SQLite + in-memory fakes, ~5s
+make lint
+```
+
+## Repository layout
+
+```
+services/gateway/   FastAPI gateway + outbox relay (Python)
+services/extractor/ Go extraction worker              (M2)
+services/ai-worker/ Embeddings, RAG, reports (Python) (M3)
+web/                React + TypeScript dashboard      (M5)
+infra/              Kafka topics, k8s manifests, Terraform
+bench/              Load + chaos test scripts and results
+docs/               Architecture, ADRs, roadmap
+```
+
+## Tech stack
+
+Python (FastAPI, SQLAlchemy 2 async, Alembic) · Go · Kafka (KRaft) · PostgreSQL · Redis · Qdrant ·
+S3/MinIO · React + TypeScript · Docker · Kubernetes · Terraform · Prometheus · Grafana · OpenTelemetry

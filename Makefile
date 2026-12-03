@@ -1,0 +1,25 @@
+.PHONY: infra up down logs test lint fmt migrate
+
+infra:            ## start dependencies only (Postgres, Kafka, MinIO, Redis, Qdrant)
+	docker compose up -d
+
+up:               ## start everything, including gateway + outbox relay
+	docker compose --profile app up -d --build
+
+down:
+	docker compose --profile app down
+
+logs:
+	docker compose --profile app logs -f gateway outbox-relay
+
+test:
+	cd services/gateway && python -m pytest -q
+
+lint:
+	cd services/gateway && ruff check . && ruff format --check .
+
+fmt:
+	cd services/gateway && ruff format . && ruff check --fix .
+
+migrate:
+	cd services/gateway && alembic upgrade head
