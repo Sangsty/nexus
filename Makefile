@@ -1,4 +1,4 @@
-.PHONY: infra up down logs test lint fmt migrate
+.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker
 
 infra:            ## start dependencies only (Postgres, Kafka, SeaweedFS (S3), Redis, Qdrant)
 	docker compose up -d
@@ -23,3 +23,9 @@ fmt:
 
 migrate:
 	cd services/gateway && alembic upgrade head
+
+test-extractor:   ## Go tests in Docker; also refreshes go.sum
+	docker run --rm -v "$(CURDIR)/services/extractor:/src" -w /src golang:1.26 sh -c "go mod tidy && go vet ./... && go test -race ./..."
+
+chaos-worker:     ## SIGKILL an extractor mid-batch and verify effectively-once processing
+	python bench/chaos/worker_crash.py --tasks 60 --replicas 3

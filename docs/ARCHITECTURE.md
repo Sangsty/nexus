@@ -22,8 +22,8 @@
 
 | Store | Holds | Why this store |
 |---|---|---|
-| PostgreSQL | users, documents, tasks, outbox, processed-event ledger | Transactions + constraints enforce idempotency and the outbox |
-| S3 / SeaweedFS | original files, extracted text, generated reports | Large blobs don't belong in a DB |
+| PostgreSQL | users, documents, tasks, outbox, `processed_events` idempotency ledger | Transactions + constraints enforce idempotency and the outbox |
+| S3 / SeaweedFS | `documents/…/original`, `extracted/{doc}/text.txt` + `chunks.jsonl`, reports | Large blobs don't belong in a DB |
 | Qdrant | chunk embeddings + payload (doc_id, owner_id, page) | ANN search with payload filtering per tenant |
 | Redis | embedding/LLM response cache, rate-limit counters, SSE fan-out | Low-latency, TTL-based, loss-tolerant |
 
@@ -36,10 +36,11 @@ stateDiagram-v2
     [*] --> pending: POST /v1/tasks (row + outbox in one tx)
     pending --> queued: relay publishes task.submitted
     queued --> extracting: Go extractor picks up
-    extracting --> embedding: document.extracted
+    extracting --> extracted: chunks in S3 + document.extracted (one tx)
+    extracted --> embedding: AI worker picks up
     embedding --> generating
     generating --> completed
-    extracting --> failed: retry
+    extracting --> dead_lettered: permanent error or retries exhausted
     embedding --> failed: retry
     generating --> failed: retry
     failed --> queued: attempts < max (backoff via retry topic)
@@ -75,10 +76,10 @@ sequenceDiagram
 | Topic | Key | Partitions | Producer → Consumer |
 |---|---|---|---|
 | `nexus.tasks.submitted` | task_id | 6 | relay → extractor |
-| `nexus.documents.extracted` | task_id | 6 | extractor → AI worker |
+| `nexus.documents.extracted` | task_id | 6 | extractor (via outbox) → AI worker |
 | `nexus.tasks.completed` | task_id | 6 | AI worker → gateway (status/SSE) |
 | `nexus.tasks.retry` | task_id | 3 | any worker → re-dispatcher (delayed) |
-| `nexus.tasks.dlq` | task_id | 3 | any worker after max attempts |
+| `nexus.tasks.dlq` | task_id | 3 | any worker (via outbox): permanent error or max attempts |
 
 Keying by `task_id` keeps every event of one task on one partition, so its stages are processed in order.
 
@@ -100,8 +101,9 @@ Kafka gives **at-least-once**. Nexus achieves **effectively-once processing** by
 
 1. Outbox → no event lost between DB and Kafka (may be sent twice if relay crashes mid-batch).
 2. Idempotent producer (`enable_idempotence`, `acks=all`) → no duplicates from producer retries.
-3. Consumers commit offsets *after* processing, and record `event_id` in a `processed_events` table in
-   the same transaction as their side effects → redelivered events are skipped. (M2)
+3. Consumers commit offsets *after* processing, and record `(consumer, event_id)` in `processed_events`
+   in the same transaction as their side effects → redelivered events are skipped. Workers emit their
+   next event through the same outbox, so state change and event are atomic. See ADR-0005.
 4. Deterministic output keys (e.g. `reports/{task_id}.md`, Qdrant point id = hash(doc_id, chunk_no)) →
    re-running a stage overwrites rather than duplicates.
 

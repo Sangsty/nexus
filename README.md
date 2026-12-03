@@ -6,7 +6,8 @@ Kafka-connected Go and Python workers that survives crashes, retries, duplicate 
 
 [![ci](https://github.com/Sangsty/nexus/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
 
-> **Status:** Milestone 1 of 6 complete: gateway, auth, uploads, idempotent task submission, transactional outbox.
+> **Status:** M1 complete (gateway, auth, uploads, idempotent submission, transactional outbox).
+> M2 built (Go extractor with effectively-once processing); chaos-test results below.
 > See [ROADMAP](docs/ROADMAP.md).
 
 ## Architecture
@@ -39,6 +40,9 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Decisions: [docs/ad
 | Duplicate storage of identical uploads | Content-addressed (SHA-256) dedupe per user | `test_same_bytes_deduplicated` |
 | Multi-tenant data leaks | Ownership checks return 404 (not 403) so IDs aren't enumerable | `test_users_cannot_see_each_others_documents` |
 | Fake file types | Magic-byte validation, bounded reads (no memory blowup) | `test_fake_pdf_rejected` |
+| Kafka redelivers after a worker crash | Manual offset commits **after** a Postgres transaction that records `(consumer, event_id)` with the side effects | `bench/chaos/worker_crash.py` (SIGKILL mid-batch) |
+| Two workers race on the same event during a rebalance | Primary key on the idempotency ledger picks one winner | `TestConcurrentCompletesApplyOnce` (10 racing commits on real Postgres → 1) |
+| One corrupt PDF crash-loops a worker | Parser panics recovered; errors classified permanent → DLQ, transient → jittered backoff | `TestGarbageDoesNotPanic`, `TestPermanentErrorsSkipRetries` |
 
 ## Results
 
@@ -48,7 +52,8 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 |---|---|---|
 | Throughput (docs/min) | _pending M6_ | |
 | p50 / p95 task latency | _pending M6_ | |
-| Recovery after worker kill | _pending M4_ | |
+| Worker killed mid-batch: tasks lost / duplicated | _run `bench/chaos/worker_crash.py`_ | 3 replicas, 60 tasks |
+| Recovery after worker kill | _run `bench/chaos/worker_crash.py`_ | session timeout 10 s |
 | Duplicate tasks under retry storm | **0** (1 task from 10 concurrent requests) | unit test, SQLite |
 | Events lost during broker outage | **0 / 5** | unit test, simulated outage |
 
@@ -75,15 +80,17 @@ curl -s localhost:8000/v1/tasks -H "Authorization: Bearer $TOKEN" -H 'Idempotenc
 
 ```bash
 cd services/gateway && pip install -e ".[dev]"
-make test      # 20 tests, SQLite + in-memory fakes, ~5s
+make test      # gateway: 20 tests, SQLite + in-memory fakes, ~5s
 make lint
+make test-extractor   # Go: unit tests + race detector, in Docker (no local Go needed)
+make chaos-worker     # kill a worker mid-batch, verify nothing lost or duplicated
 ```
 
 ## Repository layout
 
 ```
 services/gateway/   FastAPI gateway + outbox relay (Python)
-services/extractor/ Go extraction worker              (M2)
+services/extractor/ Go extraction worker (consumer group, effectively-once)
 services/ai-worker/ Embeddings, RAG, reports (Python) (M3)
 web/                React + TypeScript dashboard      (M5)
 infra/              Kafka topics, k8s manifests, Terraform

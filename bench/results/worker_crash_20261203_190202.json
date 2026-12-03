@@ -1,0 +1,21 @@
+{
+  "scenario": "SIGKILL one extractor replica mid-batch",
+  "timestamp": "2026-12-03T13:32:02.587987+00:00",
+  "tasks": 60,
+  "replicas": 3,
+  "slowdown_ms": 300,
+  "done_at_kill": 30,
+  "extracted": 60,
+  "document_extracted_events": 60,
+  "processed_events_rows": 60,
+  "duplicate_deliveries_absorbed": 7,
+  "seconds_to_first_completion_after_kill": 0.25,
+  "longest_completion_gap_seconds": 5.36,
+  "total_seconds": 19.22,
+  "checks": {
+    "all_tasks_extracted": true,
+    "one_event_per_task": true,
+    "ledger_matches": true
+  },
+  "passed": true
+}

@@ -106,6 +106,18 @@ services:
       kafka-init: { condition: service_completed_successfully }
     profiles: [app]
 
+  # Scale with: docker compose --profile app up -d --scale extractor=3
+  extractor:
+    build: ./services/extractor
+    environment:
+      <<: *gateway-env
+      EXTRACTOR_SLOWDOWN_MS: ${EXTRACTOR_SLOWDOWN_MS:-0}   # chaos tests only
+    restart: on-failure
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      kafka-init: { condition: service_completed_successfully }
+    profiles: [app]
+
 volumes:
   pgdata:
   seaweeddata:
