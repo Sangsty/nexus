@@ -1,6 +1,6 @@
 .PHONY: infra up down logs test lint fmt migrate
 
-infra:            ## start dependencies only (Postgres, Kafka, MinIO, Redis, Qdrant)
+infra:            ## start dependencies only (Postgres, Kafka, SeaweedFS (S3), Redis, Qdrant)
 	docker compose up -d
 
 up:               ## start everything, including gateway + outbox relay

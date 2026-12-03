@@ -1,10 +1,11 @@
-# Local stack. `make up` brings everything up; `make infra` starts only the dependencies.
+# Local stack. `docker compose --profile app up -d --build` runs everything;
+# `docker compose up -d` starts only the dependencies.
 name: nexus
 
 x-gateway-env: &gateway-env
   NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:nexus@postgres:5432/nexus
   NEXUS_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-  NEXUS_S3_ENDPOINT_URL: http://minio:9000
+  NEXUS_S3_ENDPOINT_URL: http://seaweedfs:8333
   NEXUS_S3_ACCESS_KEY: nexus
   NEXUS_S3_SECRET_KEY: nexus-secret
   NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:-dev-only-secret-change-me-0123456789}
@@ -56,33 +57,23 @@ services:
     volumes: ["./infra/kafka:/init:ro"]
 
   kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+    image: ghcr.io/kafbat/kafka-ui:latest
     ports: ["8080:8080"]
     environment:
       KAFKA_CLUSTERS_0_NAME: nexus
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     depends_on: [kafka]
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # S3-compatible object store. (MinIO withdrew its public images in 2026; see ADR-0004.)
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.22
+    command: server -s3 -dir=/data -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=1024
     environment:
-      MINIO_ROOT_USER: nexus
-      MINIO_ROOT_PASSWORD: nexus-secret
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 10
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 nexus nexus-secret &&
-                  mc mb --ignore-existing local/nexus-documents"
+      # Admin S3 credentials; must match NEXUS_S3_ACCESS_KEY / NEXUS_S3_SECRET_KEY.
+      AWS_ACCESS_KEY_ID: nexus
+      AWS_SECRET_ACCESS_KEY: nexus-secret
+    ports: ["8333:8333", "9333:9333"]
+    volumes: [seaweeddata:/data]
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -103,7 +94,7 @@ services:
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
+      seaweedfs: { condition: service_started }  # gateway retries until S3 is reachable
     profiles: [app]
 
   outbox-relay:
@@ -117,5 +108,5 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  seaweeddata:
   qdrantdata:

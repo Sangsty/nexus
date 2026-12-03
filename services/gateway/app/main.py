@@ -21,6 +21,7 @@ def create_app(store: ObjectStore | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         init_engine(settings.database_url)
         app.state.store = store or S3ObjectStore(settings)
+        await app.state.store.ensure_bucket()
         yield
         await get_engine().dispose()
 

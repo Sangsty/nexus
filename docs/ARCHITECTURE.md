@@ -23,7 +23,7 @@
 | Store | Holds | Why this store |
 |---|---|---|
 | PostgreSQL | users, documents, tasks, outbox, processed-event ledger | Transactions + constraints enforce idempotency and the outbox |
-| S3 / MinIO | original files, extracted text, generated reports | Large blobs don't belong in a DB |
+| S3 / SeaweedFS | original files, extracted text, generated reports | Large blobs don't belong in a DB |
 | Qdrant | chunk embeddings + payload (doc_id, owner_id, page) | ANN search with payload filtering per tenant |
 | Redis | embedding/LLM response cache, rate-limit counters, SSE fan-out | Low-latency, TTL-based, loss-tolerant |
 

@@ -16,8 +16,8 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_ttl_minutes: int = 60
 
-    # Object storage (MinIO locally, AWS S3 in the cloud: same API)
-    s3_endpoint_url: str | None = "http://localhost:9000"
+    # Object storage (SeaweedFS locally, AWS S3 in the cloud: same API)
+    s3_endpoint_url: str | None = "http://localhost:8333"
     s3_region: str = "us-east-1"
     s3_access_key: str = "nexus"
     s3_secret_key: str = "nexus-secret"

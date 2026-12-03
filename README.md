@@ -15,7 +15,7 @@ Kafka-connected Go and Python workers that survives crashes, retries, duplicate 
 flowchart LR
     UI[React dashboard] -->|REST + SSE| GW[FastAPI gateway]
     GW -->|tx: task + outbox row| PG[(PostgreSQL)]
-    GW -->|original file| S3[(S3 / MinIO)]
+    GW -->|original file| S3[(S3 / SeaweedFS)]
     RELAY[Outbox relay] -->|poll SKIP LOCKED| PG
     RELAY -->|task.submitted| K{{Kafka}}
     K --> GO[Go extractor<br/>text + chunks]
@@ -56,7 +56,7 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 
 ```bash
 cp .env.example .env
-make up                     # Postgres, Kafka (KRaft), MinIO, Redis, Qdrant, gateway, relay
+docker compose --profile app up -d --build   # Postgres, Kafka (KRaft), SeaweedFS (S3), Redis, Qdrant, gateway, relay
 open http://localhost:8000/docs   # OpenAPI UI
 open http://localhost:8080        # Kafka UI
 ```
@@ -75,7 +75,7 @@ curl -s localhost:8000/v1/tasks -H "Authorization: Bearer $TOKEN" -H 'Idempotenc
 
 ```bash
 cd services/gateway && pip install -e ".[dev]"
-make test      # 18 tests, SQLite + in-memory fakes, ~5s
+make test      # 20 tests, SQLite + in-memory fakes, ~5s
 make lint
 ```
 
@@ -94,4 +94,4 @@ docs/               Architecture, ADRs, roadmap
 ## Tech stack
 
 Python (FastAPI, SQLAlchemy 2 async, Alembic) · Go · Kafka (KRaft) · PostgreSQL · Redis · Qdrant ·
-S3/MinIO · React + TypeScript · Docker · Kubernetes · Terraform · Prometheus · Grafana · OpenTelemetry
+S3 (SeaweedFS locally) · React + TypeScript · Docker · Kubernetes · Terraform · Prometheus · Grafana · OpenTelemetry
