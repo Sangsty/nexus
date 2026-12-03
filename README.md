@@ -7,7 +7,7 @@ Kafka-connected Go and Python workers that survives crashes, retries, duplicate 
 [![ci](https://github.com/Sangsty/nexus/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
 
 > **Status:** M1 complete (gateway, auth, uploads, idempotent submission, transactional outbox).
-> M2 built (Go extractor with effectively-once processing); chaos-test results below.
+> M2 complete (Go extractor, effectively-once processing, verified by a chaos test that kills a worker mid-batch).
 > See [ROADMAP](docs/ROADMAP.md).
 
 ## Architecture
@@ -52,8 +52,9 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 |---|---|---|
 | Throughput (docs/min) | _pending M6_ | |
 | p50 / p95 task latency | _pending M6_ | |
-| Worker killed mid-batch: tasks lost / duplicated | _run `bench/chaos/worker_crash.py`_ | 3 replicas, 60 tasks |
-| Recovery after worker kill | _run `bench/chaos/worker_crash.py`_ | session timeout 10 s |
+| Worker SIGKILLed mid-batch: tasks lost | **0 / 60** | 3 replicas, killed at 30/60 done, [report](bench/results/worker_crash_20261203_190202.json) |
+| Worker SIGKILLed mid-batch: duplicate events emitted | **0** (60 tasks → exactly 60 `document.extracted`) | 7 redeliveries absorbed by the idempotency ledger |
+| Recovery after worker kill | longest completion gap **5.4 s**; full batch done in 19.2 s | session timeout 10 s, 300 ms artificial delay per task |
 | Duplicate tasks under retry storm | **0** (1 task from 10 concurrent requests) | unit test, SQLite |
 | Events lost during broker outage | **0 / 5** | unit test, simulated outage |
 

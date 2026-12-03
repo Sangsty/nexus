@@ -146,7 +146,7 @@ def main() -> int:
     while True:
         counts = status_counts(ids_sql)
         finished = sum(counts.get(s, 0) for s in TERMINAL)
-        print(f"      {counts}", end="\r")
+        print(f"      {str(counts):<70}", end="\r")
         if finished == args.tasks:
             break
         if time.time() > deadline:
