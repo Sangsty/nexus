@@ -1,0 +1,29 @@
+{
+  "timestamp": "2026-12-08T11:32:15.687116+00:00",
+  "label": "6 extractors, 6 ai-workers",
+  "params": {
+    "tasks": 600,
+    "concurrency": 16,
+    "words_per_doc": 600
+  },
+  "submitted": 600,
+  "submit_errors": 0,
+  "completed": 600,
+  "not_completed": [],
+  "api_post_tasks_ms": {
+    "p50": 344.7,
+    "p95": 469.4,
+    "p99": 597.9,
+    "max": 801.6
+  },
+  "submit_rate_per_s": 46.7,
+  "throughput_tasks_per_min": 2257.9,
+  "drain_seconds": 15.9,
+  "e2e_latency_s": {
+    "p50": 3.38,
+    "p95": 4.17,
+    "p99": 4.28,
+    "mean": 3.21
+  },
+  "started_at": "2026-12-08T11:31:57.543822+00:00"
+}

@@ -72,8 +72,9 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 
 | Metric | Value | Conditions |
 |---|---|---|
-| Throughput (docs/min) | _pending M6_ | |
-| p50 / p95 task latency | _pending M6_ | |
+| Pipeline throughput | **2,258 tasks/min** at 6 extractors + 6 AI workers (941 → 2,149 → 2,258 at 1 / 3 / 6 replicas) | 600 unique documents per run, 0 failed, fake model so the system is measured, not CPU inference; Ryzen 5 5600H laptop running the whole stack in Docker; `bench/load/load_test.py` |
+| End-to-end task latency p50 / p95 | **3.4 s / 4.2 s** at 6+6 (16.2 s / 29.0 s at 1+1) | all 600 tasks submitted in ~13 s, so this includes queue wait under burst |
+| API under load: `POST /v1/tasks` p50 / p95 / p99 | **224–345 ms / 318–469 ms / 366–598 ms** | 16 concurrent clients, 47–67 req/s, one gateway process, 0 errors |
 | Worker SIGKILLed mid-batch: tasks lost | **0 / 60** | 3 replicas, killed at 30/60 done, [report](bench/results/worker_crash_20261203_190202.json) |
 | Worker SIGKILLed mid-batch: duplicate events emitted | **0** (60 tasks → exactly 60 `document.extracted`) | 7 redeliveries absorbed by the idempotency ledger |
 | Recovery after worker kill | longest completion gap **5.4 s**; full batch done in 19.2 s | session timeout 10 s, 300 ms artificial delay per task |
@@ -88,6 +89,22 @@ Benchmarks are produced by reproducible scripts in `bench/` (Milestone 6). Numbe
 | Retries absorbed during the outage | **31** retries, ≤ 5 of 6 attempts used per task (mean 4.9) | equal-jitter backoff 5 s → 60 s |
 | Recovery after LLM restored | first answer **32.6 s**, all 8 done in **190 s** | one CPU, ~13 s per answer, retries waiting on `not_before` |
 | Repeated question (result cache) | **12 / 12 hits**, identical answers; end-to-end p50 **1.1 s** / p95 **5.0 s** vs 17.5 s model time per answer (p50) | same 12 questions re-asked, no embedding or LLM call; [report](bench/results/rag_eval_20261203_214334.json) |
+
+### Scaling (what the numbers say)
+
+| Extractors + AI workers | Throughput | End-to-end p50 / p95 |
+|---|---|---|
+| 1 + 1 | 941 tasks/min | 16.2 s / 29.0 s |
+| 3 + 3 | 2,149 tasks/min (2.3x) | 5.8 s / 7.4 s |
+| 6 + 6 | 2,258 tasks/min (2.4x) | 3.4 s / 4.2 s |
+
+Throughput scales ~2.3x from 1 to 3 replicas, then flattens: at 6+6 the pipeline drains within ~3 s of the last
+submit, so it is keeping up with arrivals and the limit has moved to ingest (one gateway process and the load
+generator share the same 12 CPU threads as 12 workers, Kafka, Postgres and Qdrant; submit rate fell from 67 to
+47 req/s). Next lever: several gateway workers behind the same port, and running the generator off the box.
+Partitions (6 per topic) cap useful consumers per stage at 6. With the real local LLM a task costs ~13 s of CPU
+(see the RAG rows above), so real-model throughput is CPU-bound at a few tasks per minute per core; the fake
+model is used here to measure the platform.
 
 ## Quickstart
 
@@ -113,6 +130,18 @@ curl -s localhost:8000/v1/tasks -H "Authorization: Bearer $TOKEN" -H 'Idempotenc
 curl -s localhost:8000/v1/tasks/$TASK/result -H "Authorization: Bearer $TOKEN"
 ```
 
+## Load test
+
+```powershell
+$env:NEXUS_LLM_PROVIDER="fake"; $env:NEXUS_RATE_LIMIT_ENABLED="false"
+docker compose --profile app up -d --build --scale extractor=3 --scale ai-worker=3
+python bench/load/load_test.py --tasks 300 --label "3 extractors, 3 ai-workers"
+```
+
+Uploads N unique documents (so the result cache can never answer), submits one summary task each, and reports
+API latency under load, pipeline throughput and end-to-end latency. Uses the fake model so the numbers measure the
+system, not a laptop CPU's token rate. Re-run with `--scale ...=1` and `=6` (6 = the partition count) to see scaling.
+
 ## Development
 
 ```bash
@@ -125,6 +154,7 @@ make dashboard-dev    # Vite dev server on :5173, proxies /api to the gateway
 make test-extractor   # Go: unit tests + race detector, in Docker (no local Go needed)
 make chaos-worker     # kill a worker mid-batch, verify nothing lost or duplicated
 make eval-rag         # RAG accuracy + latency on the real stack (needs Ollama)
+make load             # throughput + p95 through the API (fake model, rate limit off; see bench/load/)
 ```
 
 ## Repository layout
