@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.config import get_settings
@@ -37,6 +38,13 @@ def create_app(store: ObjectStore | None = None, rate_limiter: RateLimiter | Non
         description="Distributed AI document-processing platform. Tasks are accepted "
         "asynchronously and processed by workers via Kafka.",
         lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Idempotent-Replayed", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
     )
     app.include_router(auth.router)
     app.include_router(documents.router)

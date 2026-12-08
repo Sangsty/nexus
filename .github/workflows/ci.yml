@@ -119,3 +119,21 @@ jobs:
         run: pytest -q
       - name: Docker image builds
         run: docker build -t nexus-ai-worker:ci services/ai-worker
+
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: services/dashboard/package-lock.json
+      - name: Install
+        working-directory: services/dashboard
+        run: npm ci
+      - name: Type-check, test, build
+        working-directory: services/dashboard
+        run: npm run build && npm test
+      - name: Docker image builds
+        run: docker build -t nexus-dashboard:ci services/dashboard

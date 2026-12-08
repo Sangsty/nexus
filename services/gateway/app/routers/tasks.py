@@ -4,14 +4,17 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.db import get_sessionmaker
 from app.deps import CurrentUser, SessionDep, SettingsDep
 from app.events import enqueue, make_envelope
 from app.models import Document, Task, TaskStatus, TaskType
 from app.ratelimit import rate_limit
 from app.schemas import Page, TaskCreate, TaskOut
+from app.stream import parse_cursor, task_events
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 
@@ -131,6 +134,38 @@ async def list_tasks(
         .all()
     )
     return {"items": rows, "limit": limit, "offset": offset}
+
+
+@router.get("/stream", response_class=StreamingResponse)
+async def stream_tasks(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+    since: Annotated[str | None, Query(description="ISO timestamp; send only changes at or after it")] = None,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
+    """Live task updates as Server-Sent Events (`event: task`, data = TaskOut JSON).
+
+    Authenticated with the normal Bearer header (the dashboard uses fetch streaming, so the token never
+    goes into a URL). With no cursor the stream starts with a snapshot of the 50 most recent tasks.
+    A reconnecting client sends `Last-Event-ID` and receives only what changed since.
+    """
+    owner_id = user.id
+    await session.close()  # release the auth lookup's connection: a stream can stay open for hours
+    events = task_events(
+        get_sessionmaker(),
+        owner_id,
+        parse_cursor(last_event_id or since),
+        poll_interval_s=settings.sse_poll_interval_s,
+        heartbeat_s=settings.sse_heartbeat_s,
+        is_disconnected=request.is_disconnected,
+    )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},  # nginx: do not buffer
+    )
 
 
 @router.get("/{task_id}", response_model=TaskOut)

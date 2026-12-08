@@ -127,6 +127,14 @@ services:
       kafka-init: { condition: service_completed_successfully }
     profiles: [app]
 
+  # Static React app + reverse proxy: http://localhost:3000 (the /api path goes to the gateway).
+  dashboard:
+    build: ./services/dashboard
+    ports: ["3000:80"]
+    depends_on:
+      gateway: { condition: service_started }
+    profiles: [app]
+
   # TCP pass-through to Ollama on the host. The worker reaches the LLM only through this hop,
   # so `docker compose stop llm-proxy` is a clean, reversible "LLM outage" (bench/chaos/llm_outage.py).
   # The alias ends in .internal because Ollama rejects other Host headers when bound to loopback.

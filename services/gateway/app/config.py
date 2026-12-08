@@ -35,6 +35,11 @@ class Settings(BaseSettings):
         "text/markdown",
     )
 
+    # Dashboard (browser) access and live status stream
+    cors_origins: tuple[str, ...] = ("http://localhost:3000", "http://localhost:5173")
+    sse_poll_interval_s: float = 1.0
+    sse_heartbeat_s: float = 15.0
+
     # Rate limiting (per user, per minute; 0 disables a bucket)
     redis_url: str = "redis://localhost:6379/0"
     rate_limit_enabled: bool = True

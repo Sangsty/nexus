@@ -9,7 +9,16 @@ Kafka-connected Go and Python workers that survives crashes, retries, duplicate 
 > **Status:** M1 complete (gateway, auth, uploads, idempotent submission, transactional outbox).
 > M2 complete (Go extractor, effectively-once processing, verified by a chaos test that kills a worker mid-batch).
 > M3 complete (AI worker: local LLM via Ollama, Qdrant RAG with cited answers; 12/12 on the eval set).
+> M4 complete (retry topic, circuit breaker + fallback model, Redis cache, rate limiting; LLM outage test: 0 lost).
+> M5 complete (React + TypeScript dashboard with live status over SSE, resumable with `Last-Event-ID`).
 > See [ROADMAP](docs/ROADMAP.md).
+
+## Dashboard
+
+![Nexus dashboard](docs/img/dashboard.png)
+
+Register, upload a document, submit a task and watch it move through the pipeline live. See
+[services/dashboard/README.md](services/dashboard/README.md) and [ADR-0008](docs/adr/0008-dashboard-sse-live-status.md).
 
 ## Architecture
 
@@ -53,6 +62,9 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Decisions: [docs/ad
 | Same question costs 13 s of CPU every time | Redis result cache keyed on type, doc, both models, prompt version, normalised params; still emits `task.completed`; fails open | `test_repeated_question_is_served_from_cache`, `test_redis_outage_fails_open` |
 | One client floods the LLM queue | Per-user fixed-window limits in Redis (60 tasks, 20 uploads / min), `429` + `Retry-After`, fail-open | `test_task_submissions_over_the_limit_get_429`, `test_limits_are_per_user` |
 | Deploys kill tasks mid-flight | SIGTERM: stop fetching, finish the in-flight task, rewind unstarted records, LeaveGroup | `test_shutdown_during_retry_wait_rewinds_without_commit` |
+| Browser must show live progress, but workers write status straight to Postgres | SSE endpoint polls an indexed `updated_at` cursor; event `id` = `updated_at`; client resumes with `Last-Event-ID`; fetch-based client keeps the JWT out of the URL | `test_stream.py` (8 tests), headless-browser run: kill gateway → "Reconnecting…" → restart → change made while offline delivered |
+| A dead connection raises no error and the UI freezes | Client idle watchdog aborts a stream silent for 35 s (2 missed heartbeats) and reconnects with backoff | `idle watchdog` tests in `sse.test.ts` |
+| Open SSE streams block graceful shutdown | `--timeout-graceful-shutdown 5` (reproduced: process alive after 10 s without it) | ADR-0008 |
 
 ## Results
 
@@ -84,6 +96,7 @@ cp .env.example .env
 ollama pull llama3.2:3b && ollama pull nomic-embed-text   # local models (https://ollama.com)
 docker compose --profile app up -d --build   # Postgres, Kafka, SeaweedFS, Redis, Qdrant, gateway, relay, workers
 # no Ollama? NEXUS_LLM_PROVIDER=fake docker compose --profile app up -d --build
+open http://localhost:3000        # dashboard (register, upload, submit, watch live)
 open http://localhost:8000/docs   # OpenAPI UI
 open http://localhost:8080        # Kafka UI
 ```
@@ -104,9 +117,11 @@ curl -s localhost:8000/v1/tasks/$TASK/result -H "Authorization: Bearer $TOKEN"
 
 ```bash
 cd services/gateway && pip install -e ".[dev]"
-make test      # gateway: 39 tests, SQLite + in-memory fakes, ~5s
+make test      # gateway: 47 tests, SQLite + in-memory fakes, ~5s
 make test-ai   # AI worker: 76 tests, fake LLM + in-memory Qdrant (+ Postgres tests in CI)
 make lint
+make test-dashboard   # React/TS: 38 tests (vitest) + type-check + production build
+make dashboard-dev    # Vite dev server on :5173, proxies /api to the gateway
 make test-extractor   # Go: unit tests + race detector, in Docker (no local Go needed)
 make chaos-worker     # kill a worker mid-batch, verify nothing lost or duplicated
 make eval-rag         # RAG accuracy + latency on the real stack (needs Ollama)
@@ -118,7 +133,7 @@ make eval-rag         # RAG accuracy + latency on the real stack (needs Ollama)
 services/gateway/   FastAPI gateway + outbox relay (Python)
 services/extractor/ Go extraction worker (consumer group, effectively-once)
 services/ai-worker/ Embeddings -> Qdrant, RAG Q&A, summaries, reports (Python, Ollama)
-web/                React + TypeScript dashboard      (M5)
+services/dashboard/ React + TypeScript dashboard, SSE client, nginx image
 infra/              Kafka topics, k8s manifests, Terraform
 bench/              Load + chaos test scripts and results
 docs/               Architecture, ADRs, roadmap

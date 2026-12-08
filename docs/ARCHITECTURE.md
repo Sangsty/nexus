@@ -79,7 +79,7 @@ sequenceDiagram
 |---|---|---|---|
 | `nexus.tasks.submitted` | task_id | 6 | relay → extractor |
 | `nexus.documents.extracted` | task_id | 6 | extractor (via outbox) → AI worker |
-| `nexus.tasks.completed` | task_id | 6 | AI worker (via outbox) → gateway SSE (M5) |
+| `nexus.tasks.completed` | task_id | 6 | AI worker (via outbox); status reaches the UI via the SSE cursor on `tasks.updated_at` (ADR-0008) |
 | `nexus.tasks.retry` | task_id | 3 | any worker → re-dispatcher (delayed) |
 | `nexus.tasks.dlq` | task_id | 3 | any worker (via outbox): permanent error or max attempts |
 
@@ -118,3 +118,13 @@ Kafka gives **at-least-once**. Nexus achieves **effectively-once processing** by
 | Same task submitted twice | One task; second request replays the first response |
 | LLM timeout / 5xx | Bounded retries with jittered backoff → fallback model → DLQ |
 | 100 concurrent tasks | Consumer lag rises then drains; HPA adds workers |
+
+## Live status path (M5)
+
+```
+worker --UPDATE tasks SET status=…, updated_at=now()--> Postgres
+browser <--SSE (id = updated_at)-- nginx --/api--> gateway --poll updated_at >= cursor, 1 s--> Postgres
+```
+
+Reconnect: client sends `Last-Event-ID`; the gateway resumes from that cursor (boundary row may repeat; client upsert is
+idempotent). Heartbeat every 15 s; client idle watchdog at 35 s. Details and trade-offs: ADR-0008.

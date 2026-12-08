@@ -1,4 +1,4 @@
-.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker test-ai eval-rag chaos-llm
+.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker test-ai eval-rag chaos-llm test-dashboard dashboard-dev
 
 infra:            ## start dependencies only (Postgres, Kafka, SeaweedFS (S3), Redis, Qdrant)
 	docker compose up -d
@@ -38,3 +38,9 @@ test-ai:          ## AI worker tests (fake LLM, in-memory Qdrant)
 
 eval-rag:         ## RAG accuracy + latency through the API (stack + Ollama running)
 	python bench/e2e/rag_eval.py
+
+test-dashboard:   ## Dashboard: type-check + unit/component tests
+	cd services/dashboard && npm ci && npm run typecheck && npm test
+
+dashboard-dev:    ## Dashboard dev server on :5173 (proxies /api to the gateway on :8000)
+	cd services/dashboard && npm install && npm run dev
