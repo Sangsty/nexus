@@ -1,4 +1,4 @@
-.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker test-ai eval-rag chaos-llm load test-dashboard dashboard-dev
+.PHONY: infra up down logs test lint fmt migrate test-extractor chaos-worker test-ai eval-rag chaos-llm load obs test-dashboard dashboard-dev
 
 infra:            ## start dependencies only (Postgres, Kafka, SeaweedFS (S3), Redis, Qdrant)
 	docker compose up -d
@@ -47,3 +47,6 @@ dashboard-dev:    ## Dashboard dev server on :5173 (proxies /api to the gateway 
 
 load:             ## Throughput + latency through the API (fake model, rate limit off; see bench/load/load_test.py)
 	python bench/load/load_test.py --tasks 200
+
+obs:              ## Start the stack plus Prometheus + Grafana (Grafana http://localhost:3001)
+	docker compose --profile app --profile obs up -d

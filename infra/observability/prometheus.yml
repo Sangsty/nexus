@@ -1,0 +1,30 @@
+# Scrape every 5 s so a ~20 s load test shows up as more than two points.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: gateway
+    static_configs:
+      - targets: ["gateway:8000"]
+
+  # `docker compose up --scale extractor=N` adds replicas under the same service name;
+  # DNS service discovery returns every replica's IP, so new replicas are scraped automatically.
+  - job_name: extractor
+    dns_sd_configs:
+      - names: ["extractor"]
+        type: A
+        port: 9100
+        refresh_interval: 5s
+
+  - job_name: ai-worker
+    dns_sd_configs:
+      - names: ["ai-worker"]
+        type: A
+        port: 9101
+        refresh_interval: 5s
+
+  # Kafka consumer-group lag (the signal KEDA will scale on in the Kubernetes milestone).
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]

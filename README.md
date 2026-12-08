@@ -130,6 +130,22 @@ curl -s localhost:8000/v1/tasks -H "Authorization: Bearer $TOKEN" -H 'Idempotenc
 curl -s localhost:8000/v1/tasks/$TASK/result -H "Authorization: Bearer $TOKEN"
 ```
 
+## Observability
+
+```bash
+docker compose --profile app --profile obs up -d   # adds Prometheus :9090, Grafana :3001, Kafka lag exporter
+open http://localhost:3001                         # "Nexus pipeline" dashboard, no login (local only)
+```
+
+![Grafana](docs/img/grafana.png)
+
+One dashboard answers "is the pipeline healthy right now": throughput, consumer lag per group and topic, outbox backlog
+and age, `POST /v1/tasks` p50/p95/p99, tasks per status, time per task, event outcomes (duplicates absorbed, retries,
+dead letters), cache hits, fallback and circuit-breaker state, and running replicas. Run the load test below with the
+dashboard open and you can watch the lag rise and drain. Metrics come from the gateway (`/metrics`: request count and latency
+by route template, tasks per status, outbox backlog), the Go extractor, the AI worker, and a Kafka exporter. Prometheus
+discovers scaled replicas through DNS, so `--scale ...=N` needs no config change.
+
 ## Load test
 
 ```powershell

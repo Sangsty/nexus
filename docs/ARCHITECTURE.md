@@ -128,3 +128,17 @@ browser <--SSE (id = updated_at)-- nginx --/api--> gateway --poll updated_at >= 
 
 Reconnect: client sends `Last-Event-ID`; the gateway resumes from that cursor (boundary row may repeat; client upsert is
 idempotent). Heartbeat every 15 s; client idle watchdog at 35 s. Details and trade-offs: ADR-0008.
+
+## Observability (M6)
+
+```
+gateway /metrics ──────┐
+extractor :9100 ───────┤
+ai-worker :9101 ───────┼──> Prometheus (5 s scrape, DNS discovery for replicas) ──> Grafana
+kafka-exporter :9308 ──┘        (consumer-group lag)
+```
+
+Gateway HTTP metrics use the route *template* as the label (`/v1/tasks/{task_id}`), so label cardinality stays bounded, and
+are collected by a pure ASGI middleware because `BaseHTTPMiddleware` would buffer the SSE stream. Database-derived gauges
+(tasks per status, outbox backlog and oldest age) are refreshed by a background task every 5 s, not on each scrape.
+Consumer lag is the signal the Kubernetes milestone autoscales on.
